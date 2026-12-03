@@ -1,0 +1,16 @@
+{
+  "name": "My module",
+  "boards": [
+    {
+      "id": "main",
+      "label": "Main PCB",
+      "file": "main.kicad_pcb",
+      "origin_mm": [
+        0,
+        0
+      ],
+      "solder": "smart",
+      "detail": true
+    }
+  ]
+}

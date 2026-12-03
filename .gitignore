@@ -1,0 +1,5 @@
+__pycache__/
+*.local.json
+out/
+board-files/
+.DS_Store
