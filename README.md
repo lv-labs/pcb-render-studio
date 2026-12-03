@@ -1,5 +1,48 @@
 # PCB Render Studio
 
+PCB Render Studio is a local Tauri app for making build-guide images from
+KiCad boards. The Python CLI below also works on its own.
+
+## Desktop app
+
+Install the renderer requirements below, Node.js, Rust, and the Tauri desktop
+build prerequisites for your platform. During development, launch the app
+from the repository root.
+
+```sh
+npm ci
+npm run tauri dev
+```
+
+Drop saved `.kicad_pcb` files one at a time or choose **Add Boards**. Put the
+front panel at the top of the queue and the furthest back board at the bottom.
+Set the clear gap between each pair, then choose **Make Assembly**. In
+**Setup**, adjust those gaps, XY or absolute Z offsets, origins, and rotations.
+DNP components are included by default. Use the board settings to exclude
+them. **Save Project** writes a `.pcbstudio` file with the built Blender
+assembly, preview, and project settings. **Open Project** opens it directly
+without rebuilding. The original board and model files are used when you
+choose **Update Assembly**. Renderer JSON is also supported for settings-only
+projects. The app reads locally configured KiCad path variables.
+
+Select a saved view. Two-finger trackpad movement pans, click-and-drag
+rotates, and pinch or Command with a two-finger drag zooms. macOS three-finger
+drag also rotates when enabled. Choose **Reset View** to restore the saved framing. Expand a board
+to control component visibility, and click a part in the preview or its
+**Outline** button to highlight it. The dashed frame marks the PNG crop.
+**Export PNG** uses that framing, the current visibility and outlines. The
+preview uses Three.js and the finished image uses Blender Cycles.
+
+In **Visibility**, expand a board to see **Through-hole**, **SMD**, and any
+other parts. Use **New Group** to move selected parts into a named folder in
+that board's tree. Filter by reference, value, or footprint to select parts
+in bulk. A group's checkbox toggles all its parts. **Outline Group**
+highlights them together, and the **Solder** checkboxes control solder
+per group or per part in both the preview and the export. **Save Project**
+keeps the folders with the project.
+
+## Command-line renderer
+
 Build an editable Blender assembly from saved KiCad boards, then render its
 saved cameras. Turn on `detail` to generate flat copper artwork and procedural
 solder from the same saved board as the GLB. Component geometry and materials

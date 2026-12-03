@@ -1,0 +1,334 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "@fontsource-variable/geist-mono";
+@import "@fontsource-variable/ibm-plex-sans";
+@import "@fontsource-variable/space-grotesk";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+    --font-heading: 'Space Grotesk Variable', sans-serif;
+    --font-mono: 'Geist Mono Variable', monospace;
+    --color-sidebar-ring: var(--sidebar-ring);
+    --color-sidebar-border: var(--sidebar-border);
+    --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+    --color-sidebar-accent: var(--sidebar-accent);
+    --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+    --color-sidebar-primary: var(--sidebar-primary);
+    --color-sidebar-foreground: var(--sidebar-foreground);
+    --color-sidebar: var(--sidebar);
+    --color-chart-5: var(--chart-5);
+    --color-chart-4: var(--chart-4);
+    --color-chart-3: var(--chart-3);
+    --color-chart-2: var(--chart-2);
+    --color-chart-1: var(--chart-1);
+    --color-ring: var(--ring);
+    --color-input: var(--input);
+    --color-border: var(--border);
+    --color-destructive: var(--destructive);
+    --color-accent-foreground: var(--accent-foreground);
+    --color-accent: var(--accent);
+    --color-muted-foreground: var(--muted-foreground);
+    --color-muted: var(--muted);
+    --color-secondary-foreground: var(--secondary-foreground);
+    --color-secondary: var(--secondary);
+    --color-primary-foreground: var(--primary-foreground);
+    --color-primary: var(--primary);
+    --color-popover-foreground: var(--popover-foreground);
+    --color-popover: var(--popover);
+    --color-card-foreground: var(--card-foreground);
+    --color-card: var(--card);
+    --color-foreground: var(--foreground);
+    --color-background: var(--background);
+    --radius-sm: calc(var(--radius) * 0.6);
+    --radius-md: calc(var(--radius) * 0.8);
+    --radius-lg: var(--radius);
+    --radius-xl: calc(var(--radius) * 1.4);
+    --radius-2xl: calc(var(--radius) * 1.8);
+    --radius-3xl: calc(var(--radius) * 2.2);
+    --radius-4xl: calc(var(--radius) * 2.6);
+    --font-sans: 'IBM Plex Sans Variable', sans-serif;
+}
+
+:root {
+    --background: oklch(1 0 0);
+    --foreground: oklch(0.145 0 0);
+    --card: oklch(1 0 0);
+    --card-foreground: oklch(0.145 0 0);
+    --popover: oklch(1 0 0);
+    --popover-foreground: oklch(0.145 0 0);
+    --primary: oklch(0.841 0.238 128.85);
+    --primary-foreground: oklch(0.405 0.101 131.063);
+    --secondary: oklch(0.967 0.001 286.375);
+    --secondary-foreground: oklch(0.21 0.006 285.885);
+    --muted: oklch(0.97 0 0);
+    --muted-foreground: oklch(0.556 0 0);
+    --accent: oklch(0.97 0 0);
+    --accent-foreground: oklch(0.205 0 0);
+    --destructive: oklch(0.577 0.245 27.325);
+    --border: oklch(0.922 0 0);
+    --input: oklch(0.922 0 0);
+    --ring: oklch(0.708 0 0);
+    --chart-1: oklch(0.897 0.196 126.665);
+    --chart-2: oklch(0.768 0.233 130.85);
+    --chart-3: oklch(0.648 0.2 131.684);
+    --chart-4: oklch(0.532 0.157 131.589);
+    --chart-5: oklch(0.453 0.124 130.933);
+    --radius: 0.45rem;
+    --sidebar: oklch(0.985 0 0);
+    --sidebar-foreground: oklch(0.145 0 0);
+    --sidebar-primary: oklch(0.648 0.2 131.684);
+    --sidebar-primary-foreground: oklch(0.986 0.031 120.757);
+    --sidebar-accent: oklch(0.97 0 0);
+    --sidebar-accent-foreground: oklch(0.205 0 0);
+    --sidebar-border: oklch(0.922 0 0);
+    --sidebar-ring: oklch(0.708 0 0);
+}
+
+.dark {
+    --background: oklch(0.145 0 0);
+    --foreground: oklch(0.985 0 0);
+    --card: oklch(0.205 0 0);
+    --card-foreground: oklch(0.985 0 0);
+    --popover: oklch(0.205 0 0);
+    --popover-foreground: oklch(0.985 0 0);
+    --primary: oklch(0.768 0.233 130.85);
+    --primary-foreground: oklch(0.405 0.101 131.063);
+    --secondary: oklch(0.274 0.006 286.033);
+    --secondary-foreground: oklch(0.985 0 0);
+    --muted: oklch(0.269 0 0);
+    --muted-foreground: oklch(0.708 0 0);
+    --accent: oklch(0.269 0 0);
+    --accent-foreground: oklch(0.985 0 0);
+    --destructive: oklch(0.704 0.191 22.216);
+    --border: oklch(1 0 0 / 10%);
+    --input: oklch(1 0 0 / 15%);
+    --ring: oklch(0.556 0 0);
+    --chart-1: oklch(0.897 0.196 126.665);
+    --chart-2: oklch(0.768 0.233 130.85);
+    --chart-3: oklch(0.648 0.2 131.684);
+    --chart-4: oklch(0.532 0.157 131.589);
+    --chart-5: oklch(0.453 0.124 130.933);
+    --sidebar: oklch(0.205 0 0);
+    --sidebar-foreground: oklch(0.985 0 0);
+    --sidebar-primary: oklch(0.768 0.233 130.85);
+    --sidebar-primary-foreground: oklch(0.274 0.072 132.109);
+    --sidebar-accent: oklch(0.269 0 0);
+    --sidebar-accent-foreground: oklch(0.985 0 0);
+    --sidebar-border: oklch(1 0 0 / 10%);
+    --sidebar-ring: oklch(0.556 0 0);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+    }
+  body {
+    @apply bg-background text-foreground;
+    -webkit-user-select: none;
+    user-select: none;
+    }
+  input,
+  textarea,
+  [contenteditable]:not([contenteditable="false"]) {
+    -webkit-user-select: text;
+    user-select: text;
+    }
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  html {
+    @apply font-sans;
+    }
+}
+
+.dark {
+  color-scheme: dark;
+}
+
+[hidden]:not([hidden="until-found"]) {
+  display: none !important;
+}
+
+.studio-shell {
+  @apply grid h-full grid-rows-[auto_minmax(0,1fr)] overflow-hidden text-sm;
+}
+
+.studio-header {
+  @apply flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b bg-card px-4 py-2.5;
+}
+
+.studio-main {
+  @apply grid min-h-0 grid-cols-[minmax(0,1fr)];
+}
+
+.studio-main[data-project="true"] {
+  grid-template-columns: clamp(17rem, 32vw, 23rem) minmax(0, 1fr);
+}
+
+.sidebar {
+  @apply min-h-0 overflow-y-auto border-r bg-sidebar text-sidebar-foreground;
+}
+
+.panel-switcher {
+  @apply sticky top-0 z-10 flex gap-1 border-b bg-sidebar p-2;
+}
+
+.panel-switcher > button {
+  @apply flex-1;
+}
+
+.panel-switcher > [aria-pressed="true"] {
+  @apply text-primary;
+}
+
+.sidebar-panel {
+  @apply grid gap-3 p-3;
+}
+
+.panel-title {
+  @apply font-heading text-sm font-semibold;
+}
+
+.setup-actions {
+  @apply sticky bottom-0 z-10 grid gap-2 border-t bg-sidebar py-2 text-xs;
+}
+
+.workspace {
+  @apply grid min-h-0 min-w-0 grid-rows-[minmax(0,1fr)_auto];
+}
+
+.studio-main[data-project="true"] .workspace {
+  @apply grid-rows-[auto_minmax(0,1fr)_auto];
+}
+
+.workspace-bar {
+  @apply flex min-w-0 items-center gap-2 border-b bg-card px-3 py-2 text-xs;
+}
+
+.workspace-bar [data-slot="native-select"] {
+  @apply h-8;
+}
+
+.workspace-footer {
+  @apply flex min-h-9 items-center justify-between gap-3 border-t bg-card px-3 py-2 text-xs text-muted-foreground;
+}
+
+.studio-status {
+  @apply max-h-28 min-w-0 overflow-auto whitespace-pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.studio-status[data-error="true"] {
+  @apply text-destructive;
+}
+
+.stage {
+  @apply relative min-h-0 min-w-0 overflow-hidden bg-background;
+  background-image: radial-gradient(circle, var(--border) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+.stage[data-dragging="true"]::after {
+  @apply pointer-events-none absolute inset-2.5 rounded-xl border-2 border-dashed border-primary content-[''];
+}
+
+.queue-layout {
+  @apply flex h-full overflow-auto p-5;
+}
+
+.queue {
+  @apply m-auto w-full;
+}
+
+.queue-gap {
+  @apply ml-4 mt-1 border-l pl-3 text-xs;
+}
+
+.queue-gap .field {
+  @apply flex flex-row items-center;
+}
+
+.queue-gap input {
+  @apply w-20;
+}
+
+.field {
+  @apply grid min-w-0 content-start gap-1 text-xs text-muted-foreground;
+}
+
+.field input, .field select {
+  @apply h-8 text-foreground;
+}
+
+.field-row {
+  @apply grid grid-flow-col auto-cols-fr gap-2;
+}
+
+.settings-board, .tree-board {
+  @apply min-w-0 rounded-lg border bg-background/45;
+}
+
+.disclosure[data-slot="collapsible-trigger"],
+[data-setup-trigger] {
+  @apply h-9 w-full min-w-0 justify-start gap-1.5 px-2;
+}
+
+.tree-row {
+  @apply flex min-w-0 items-center;
+}
+
+.tree-row > .disclosure {
+  @apply h-9 w-8 shrink-0 justify-center px-0;
+}
+
+.tree-folder {
+  @apply min-w-0 rounded-md border;
+}
+
+.tree-children {
+  @apply px-1 pb-1;
+}
+
+.check-row {
+  @apply relative flex min-h-9 min-w-0 items-center rounded-md pl-2 text-xs hover:bg-muted/55;
+}
+
+.check-row label {
+  @apply cursor-pointer pl-2;
+}
+
+.check-row [data-slot="checkbox"] {
+  @apply cursor-pointer border-muted-foreground/60;
+}
+
+.check-row [data-slot="checkbox"][data-indeterminate] {
+  @apply border-primary text-primary;
+}
+
+.check-row:has([data-disabled]) {
+  @apply opacity-60;
+}
+
+.check-row:has([data-disabled]) label {
+  @apply cursor-default;
+}
+
+.group-editor {
+  @apply my-1 grid gap-2 rounded-md border bg-card p-2 text-xs;
+}
+
+.viewport {
+  @apply absolute inset-0 cursor-grab overflow-hidden active:cursor-grabbing;
+}
+
+.viewport canvas {
+  @apply absolute inset-0 block;
+}
+
+.render-frame {
+  @apply pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 border border-dashed border-muted-foreground/50;
+}
