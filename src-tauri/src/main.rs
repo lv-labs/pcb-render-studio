@@ -9,9 +9,9 @@ use std::{
     sync::{Arc, Mutex},
     time::{SystemTime, UNIX_EPOCH},
 };
-use tauri::{path::BaseDirectory, AppHandle, Manager, State};
+use tauri::{ipc::Channel, path::BaseDirectory, AppHandle, Manager, State};
 
-struct Workspace(PathBuf);
+struct Workspace(PathBuf, Mutex<()>);
 
 impl Drop for Workspace {
     fn drop(&mut self) {
@@ -47,13 +47,42 @@ struct CameraOverride {
 #[derive(Deserialize, serde::Serialize)]
 struct RenderRequest {
     file: PathBuf,
+    #[serde(flatten)]
+    settings: RenderSettings,
+    #[serde(skip_deserializing)]
+    preserve_existing: bool,
+}
+
+#[derive(Deserialize, serde::Serialize)]
+struct RenderSettings {
     frame: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    render_scale: Option<u8>,
     hidden: Vec<String>,
     #[serde(default)]
     solder_hidden: Vec<String>,
     highlights: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     camera: Option<CameraOverride>,
+}
+
+#[derive(Deserialize)]
+struct TimelineRender {
+    name: String,
+    #[serde(flatten)]
+    settings: RenderSettings,
+}
+
+#[derive(Deserialize)]
+struct TimelineRenderRequest {
+    folder: PathBuf,
+    entries: Vec<TimelineRender>,
+}
+
+#[derive(serde::Serialize)]
+struct TimelineRenderResult {
+    saved: usize,
+    errors: Vec<String>,
 }
 
 fn renderer(app: &AppHandle) -> Result<PathBuf, String> {
@@ -127,7 +156,7 @@ async fn import_project(app: AppHandle, request: ImportRequest) -> Result<Value,
             stamp.as_nanos()
         ));
         fs::create_dir(&root).map_err(|error| error.to_string())?;
-        let workspace = Arc::new(Workspace(root));
+        let workspace = Arc::new(Workspace(root, Mutex::new(())));
         run_bridge(
             &script,
             "prepare",
@@ -191,22 +220,82 @@ async fn save_project(app: AppHandle, request: SaveProjectRequest) -> Result<boo
     .map_err(|error| error.to_string())?
 }
 
+fn render_workspace(app: &AppHandle) -> Result<Arc<Workspace>, String> {
+    app.state::<Studio>()
+        .0
+        .lock()
+        .map_err(|error| error.to_string())?
+        .clone()
+        .ok_or_else(|| "Import a board first.".into())
+}
+
+fn render_png(script: &Path, workspace: &Workspace, request: RenderRequest) -> Result<(), String> {
+    let settings = serde_json::to_value(request).map_err(|error| error.to_string())?;
+    run_bridge(script, "export", &workspace.0, settings).map(|_| ())
+}
+
 #[tauri::command]
 async fn export_image(app: AppHandle, request: RenderRequest) -> Result<(), String> {
     if request.file.extension().and_then(|ext| ext.to_str()) != Some("png") {
         return Err("Choose a PNG filename.".into());
     }
     let script = renderer(&app)?;
-    let workspace = app
-        .state::<Studio>()
-        .0
-        .lock()
-        .map_err(|error| error.to_string())?
-        .clone()
-        .ok_or("Import a board first.")?;
+    let workspace = render_workspace(&app)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let settings = serde_json::to_value(request).map_err(|error| error.to_string())?;
-        run_bridge(&script, "export", &workspace.0, settings).map(|_| ())
+        let _render = workspace.1.lock().map_err(|error| error.to_string())?;
+        render_png(&script, &workspace, request)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+fn timeline_filename(number: usize, width: usize, name: &str) -> String {
+    let mut cleaned: String = name
+        .chars()
+        .map(|ch| match ch {
+            '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '-',
+            ch if ch.is_control() => '-',
+            ch => ch,
+        })
+        .collect();
+    while cleaned.len() > 220 {
+        cleaned.pop();
+    }
+    let cleaned = cleaned.trim_matches(|ch: char| ch.is_whitespace() || ch == '.');
+    let name = if cleaned.is_empty() { "Step" } else { cleaned };
+    format!("{number:0width$} - {name}.png")
+}
+
+#[tauri::command]
+async fn export_timeline(
+    app: AppHandle,
+    request: TimelineRenderRequest,
+    progress: Channel<String>,
+) -> Result<TimelineRenderResult, String> {
+    if !request.folder.is_absolute() || !request.folder.is_dir() {
+        return Err("Choose an existing folder for the timeline PNGs.".into());
+    }
+    let total = request.entries.len();
+    if total == 0 {
+        return Err("Add an entry to the timeline first.".into());
+    }
+    let width = total.to_string().len().max(2);
+    let script = renderer(&app)?;
+    let workspace = render_workspace(&app)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _render = workspace.1.lock().map_err(|error| error.to_string())?;
+        let mut result = TimelineRenderResult { saved: 0, errors: Vec::new() };
+        for (index, entry) in request.entries.into_iter().enumerate() {
+            let number = index + 1;
+            let _ = progress.send(format!("Rendering {number} of {total} · {}…", entry.name));
+            let file = request.folder.join(timeline_filename(number, width, &entry.name));
+            let render = RenderRequest { file, settings: entry.settings, preserve_existing: true };
+            match render_png(&script, &workspace, render) {
+                Ok(()) => result.saved += 1,
+                Err(error) => result.errors.push(format!("{number:0width$} - {}\n{error}", entry.name)),
+            }
+        }
+        Ok(result)
     })
     .await
     .map_err(|error| error.to_string())?
@@ -220,7 +309,8 @@ fn main() {
             import_project,
             preview_asset,
             save_project,
-            export_image
+            export_image,
+            export_timeline
         ])
         .run(tauri::generate_context!())
         .expect("Failed to start PCB Render Studio");

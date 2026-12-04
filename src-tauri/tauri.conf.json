@@ -37,7 +37,8 @@
       "../module-render-worker.py": "renderer/module-render-worker.py",
       "../scene_helpers.py": "renderer/scene_helpers.py",
       "../board_detail.py": "renderer/board_detail.py",
-      "../kicad_detail.py": "renderer/kicad_detail.py"
+      "../kicad_detail.py": "renderer/kicad_detail.py",
+      "../kicad_models.py": "renderer/kicad_models.py"
     }
   }
 }

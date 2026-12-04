@@ -891,7 +891,7 @@
 			)
 		)
 		(embedded_fonts no)
-		(model "${THONK_3D_MODELS}/Jack_3.5mm_Thonkiconn.stp"
+		(model "${THONK_3D_MODELS}/Jack_3.5mm_Thonkiconn_Stereo.step"
 			(offset
 				(xyz 0 -0 0)
 			)
@@ -903,6 +903,7 @@
 			)
 		)
 		(model "${THONK_3D_MODELS}/Jack_3.5mm_Knurled_Nut.stp"
+			(hide yes)
 			(offset
 				(xyz 0 0 0)
 			)
@@ -2213,6 +2214,7 @@
 			)
 		)
 		(model "${THONK_3D_MODELS}/Jack_3.5mm_Knurled_Nut.stp"
+			(hide yes)
 			(offset
 				(xyz 0 0 0)
 			)
@@ -2715,6 +2717,7 @@
 			)
 		)
 		(model "${THONK_3D_MODELS}/Jack_3.5mm_Knurled_Nut.stp"
+			(hide yes)
 			(offset
 				(xyz 0 0 0)
 			)
@@ -3217,6 +3220,7 @@
 			)
 		)
 		(model "${THONK_3D_MODELS}/Jack_3.5mm_Knurled_Nut.stp"
+			(hide yes)
 			(offset
 				(xyz 0 0 0)
 			)
@@ -3828,6 +3832,7 @@
 		)
 		(embedded_fonts no)
 		(model "${THONK_3D_MODELS}/LED_D2.0mm_Orange.step"
+			(hide yes)
 			(offset
 				(xyz 0 0 0)
 			)
@@ -3839,15 +3844,14 @@
 			)
 		)
 		(model "${THONK_3D_MODELS}/LED_D2.0mm_White.step"
-			(hide yes)
 			(offset
-				(xyz 0 0 0)
+				(xyz 0 0 4)
 			)
 			(scale
 				(xyz 1 1 1)
 			)
 			(rotate
-				(xyz 0 0 0)
+				(xyz -0 -0 -0)
 			)
 		)
 	)
@@ -4342,6 +4346,7 @@
 			)
 		)
 		(model "${THONK_3D_MODELS}/Jack_3.5mm_Knurled_Nut.stp"
+			(hide yes)
 			(offset
 				(xyz 0 0 0)
 			)
@@ -4844,6 +4849,7 @@
 			)
 		)
 		(model "${THONK_3D_MODELS}/Jack_3.5mm_Knurled_Nut.stp"
+			(hide yes)
 			(offset
 				(xyz 0 0 0)
 			)
@@ -5346,6 +5352,7 @@
 			)
 		)
 		(model "${THONK_3D_MODELS}/Jack_3.5mm_Knurled_Nut.stp"
+			(hide yes)
 			(offset
 				(xyz 0 0 0)
 			)
@@ -6984,6 +6991,7 @@
 			)
 		)
 		(model "${THONK_3D_MODELS}/Jack_3.5mm_Knurled_Nut.stp"
+			(hide yes)
 			(offset
 				(xyz 0 0 0)
 			)
@@ -7791,6 +7799,7 @@
 			)
 		)
 		(model "${THONK_3D_MODELS}/Jack_3.5mm_Knurled_Nut.stp"
+			(hide yes)
 			(offset
 				(xyz 0 0 0)
 			)
@@ -8895,6 +8904,7 @@
 			)
 		)
 		(model "${THONK_3D_MODELS}/Jack_3.5mm_Knurled_Nut.stp"
+			(hide yes)
 			(offset
 				(xyz 0 0 0)
 			)

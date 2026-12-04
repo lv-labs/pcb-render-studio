@@ -1,8 +1,8 @@
 import {
-  AmbientLight, Color, DirectionalLight, Group, Mesh, OrthographicCamera,
+  AmbientLight, Color, DirectionalLight, Group, Mesh, OrthographicCamera, Quaternion,
   Raycaster, Scene, Vector2, Vector3, WebGLRenderer, type Object3D,
 } from "three";
-import type { ProjectSettings } from "./setup";
+import type { CameraOverride, ProjectSettings, Rotation, Vec3 } from "./setup";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
@@ -10,12 +10,16 @@ import { OutlinePass } from "three/addons/postprocessing/OutlinePass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 
-type Vec3 = [number, number, number];
-type Rotation = [number, number, number, number];
-export type CameraOverride = { position: Vec3; rotation: Rotation; scale: number };
 export type View = { name: string; frame: number; rotation: Rotation };
 export type Mount = "through-hole" | "smd" | "other";
-export type Part = { id: string; label: string; mount: Mount; value?: string; footprint?: string };
+export type Part = {
+  id: string;
+  label: string;
+  mount: Mount;
+  value?: string;
+  footprint?: string;
+  models?: { id: string; label: string }[];
+};
 export type PreviewBoard = { id: string; label: string; zMm: number; parts: Part[] };
 export type Project = {
   name: string;
@@ -23,6 +27,7 @@ export type Project = {
   camera: CameraOverride & { aspect: number };
   boards: PreviewBoard[];
   settings: ProjectSettings;
+  renderSize?: [number, number];
   fromCache?: boolean;
   views: View[];
 };
@@ -36,6 +41,7 @@ export class Preview {
   private readonly outline = new OutlinePass(new Vector2(1, 1), this.scene, this.camera);
   private readonly raycaster = new Raycaster();
   private readonly meshes: Mesh[] = [];
+  private readonly smdParts = new Set<string>();
   private readonly renderFrame = document.createElement("div");
   private readonly pan = new Vector2();
   private asset?: Group;
@@ -94,8 +100,9 @@ export class Preview {
         1 - (event.clientY - bounds.top) / bounds.height * 2,
       ), this.camera);
       const first = this.raycaster.intersectObjects(this.meshes.filter((mesh) => mesh.visible), false)[0];
-      const id = first?.object.userData.studioPart;
-      if (typeof id === "string") onPick(id);
+      const data = first?.object.userData;
+      const id = data?.studioModel ?? data?.studioPart;
+      if (typeof id === "string" && !this.smdParts.has(data?.studioPart)) onPick(id);
     });
   }
 
@@ -109,11 +116,17 @@ export class Preview {
       for (const material of materials) material.dispose();
     }
     this.meshes.length = 0;
+    this.smdParts.clear();
+    for (const board of project.boards) {
+      for (const part of board.parts) {
+        if (part.mount === "smd") this.smdParts.add(part.id);
+      }
+    }
     this.asset = gltf.scene;
     this.asset.position.fromArray(project.pivot).negate();
     this.asset.traverse((object) => {
       if (!(object instanceof Mesh)) return;
-      for (const key of ["studioBoard", "studioPart"]) {
+      for (const key of ["studioBoard", "studioPart", "studioModel"]) {
         for (let node = object.parent; object.userData[key] === undefined && node; node = node.parent) {
           object.userData[key] = node.userData[key];
         }
@@ -174,11 +187,22 @@ export class Preview {
     if (this.controls) this.controls.enabled = enabled;
   }
 
-  resetCamera() {
+  resetCamera(saved?: CameraOverride) {
     if (!this.controls) return;
     this.restoring = true;
     this.controls.reset();
     this.pan.set(0, 0);
+    if (saved) {
+      const rotation = new Quaternion().fromArray(saved.rotation);
+      const offset = new Vector3().fromArray(saved.position).sub(this.pivot.position)
+        .applyQuaternion(rotation.clone().invert());
+      // Keep the orbit centered on the board and restore the framing as a projection shift.
+      this.pan.set(offset.x, offset.y);
+      this.camera.position.set(0, 0, offset.z).applyQuaternion(rotation).add(this.pivot.position);
+      this.camera.quaternion.copy(rotation);
+      this.camera.zoom = this.scale / saved.scale;
+      this.controls.update();
+    }
     this.restoring = false;
     this.moved = false;
     this.onCameraChange();
@@ -188,11 +212,14 @@ export class Preview {
   update(view: View, hidden: Set<string>, solderHidden: Set<string>, highlights: Set<string>) {
     this.pivot.quaternion.fromArray(view.rotation);
     for (const mesh of this.meshes) {
-      const { studioBoard, studioPart, studioSolder } = mesh.userData;
-      mesh.visible = !hidden.has(studioBoard) && !hidden.has(studioPart)
+      const { studioBoard, studioPart, studioModel, studioSolder } = mesh.userData;
+      mesh.visible = !hidden.has(studioBoard) && !hidden.has(studioPart) && !hidden.has(studioModel)
         && !(studioSolder && solderHidden.has(studioPart));
     }
-    this.outline.selectedObjects = this.meshes.filter((mesh) => mesh.visible && highlights.has(mesh.userData.studioPart));
+    this.outline.selectedObjects = this.meshes.filter((mesh) => {
+      const { studioPart, studioModel } = mesh.userData;
+      return mesh.visible && !this.smdParts.has(studioPart) && (highlights.has(studioPart) || highlights.has(studioModel));
+    });
     this.draw();
   }
 

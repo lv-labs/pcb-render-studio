@@ -4,7 +4,7 @@ import { Button } from "./components/ui/button";
 import { Collapsible, CollapsibleContent } from "./components/ui/collapsible";
 import { Input } from "./components/ui/input";
 import { CheckRow, Disclosure } from "./controls";
-import type { Mount, Part, PreviewBoard } from "./preview";
+import type { Part, PreviewBoard } from "./preview";
 import type { BoardSettings, ComponentGroup } from "./setup";
 
 export type Appearance = {
@@ -17,12 +17,6 @@ type VisibilityState = Appearance & {
   onShow: (kind: "hidden" | "solderHidden", ids: string[], show: boolean) => void;
   onHighlight: (ids: string[]) => void;
 };
-
-const mounting: { key: Mount; name: string }[] = [
-  { key: "through-hole", name: "Through-hole" },
-  { key: "smd", name: "SMD" },
-  { key: "other", name: "Other" },
-];
 
 function ShowControl({ ids, name, state, solder = false }: {
   ids: string[];
@@ -121,6 +115,32 @@ function GroupEditor({ parts, group, onSave, onCancel, onRemove }: {
   );
 }
 
+function PartRow({ part, state }: { part: Part; state: VisibilityState }) {
+  const models = part.models ?? [];
+  const row = (
+    <div className="tree-row border-t">
+      {models.length > 0 && <Disclosure label={`Expand or collapse models for ${part.label}`} />}
+      <ShowControl ids={[part.id]} name={part.label} state={state} />
+      <ShowControl ids={[part.id]} name={part.label} state={state} solder />
+      {part.mount !== "smd" && <OutlineButton ids={[part.id]} label={`Outline ${part.label}`} state={state} />}
+    </div>
+  );
+  if (!models.length) return row;
+  return (
+    <Collapsible>
+      {row}
+      <CollapsibleContent className="tree-children">
+        {models.map((model) => (
+          <div className="tree-row border-t" key={model.id}>
+            <ShowControl ids={[model.id]} name={model.label} state={state} />
+            {part.mount !== "smd" && <OutlineButton ids={[model.id]} label={`Outline ${model.label}`} state={state} />}
+          </div>
+        ))}
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
 function Folder({ name, parts, state, onEdit }: {
   name: string;
   parts: Part[];
@@ -143,13 +163,7 @@ function Folder({ name, parts, state, onEdit }: {
             <Pencil /> Edit Group
           </Button>
         )}
-        {parts.map((part) => (
-          <div className="tree-row border-t" key={part.id}>
-            <ShowControl ids={[part.id]} name={part.label} state={state} />
-            <ShowControl ids={[part.id]} name={part.label} state={state} solder />
-            <OutlineButton ids={[part.id]} label={`Outline ${part.label}`} state={state} />
-          </div>
-        ))}
+        {parts.map((part) => <PartRow key={part.id} part={part} state={state} />)}
       </CollapsibleContent>
     </Collapsible>
   );
@@ -163,13 +177,17 @@ function BoardBranch({ board, config, state, onGroupsChange }: {
 }) {
   const [editing, setEditing] = useState<number>();
   const groups = config?.component_groups ?? [];
-  const assigned = new Set(groups.flatMap((group) => group.refs));
+  const controllableParts = board.parts.filter((part) => part.mount !== "smd");
+  const smdParts = board.parts.filter((part) => part.mount === "smd");
   const grouped = new Set<string>();
   const folders = groups.map((group) => {
-    const parts = board.parts.filter((part) => group.refs.includes(part.label) && !grouped.has(part.label));
+    const parts = controllableParts.filter((part) => group.refs.includes(part.label) && !grouped.has(part.label));
     for (const part of parts) grouped.add(part.label);
     return parts;
   });
+  const ungrouped = controllableParts.filter((part) => !grouped.has(part.label));
+  const throughHole = ungrouped.filter((part) => part.mount === "through-hole");
+  const otherParts = ungrouped.filter((part) => part.mount !== "through-hole");
 
   function saveGroup(index: number, next: ComponentGroup) {
     const refs = new Set(next.refs);
@@ -188,11 +206,13 @@ function BoardBranch({ board, config, state, onGroupsChange }: {
         <ShowControl ids={[board.id]} name={board.label} state={state} />
       </div>
       <CollapsibleContent className="grid gap-1 px-2 pb-2">
-        {config && board.parts.length > 0 && (
+        {config && (controllableParts.length > 0 || groups.length > 0) && (
           <div>
-            <Button type="button" variant="ghost" size="lg" onClick={() => setEditing(groups.length)}><Plus /> New Group</Button>
+            {controllableParts.length > 0 && (
+              <Button type="button" variant="ghost" size="lg" onClick={() => setEditing(groups.length)}><Plus /> New Group</Button>
+            )}
             {editing !== undefined && (
-              <GroupEditor key={editing} parts={board.parts} group={groups[editing]}
+              <GroupEditor key={editing} parts={controllableParts} group={groups[editing]}
                 onSave={(group) => saveGroup(editing, group)} onCancel={() => setEditing(undefined)}
                 onRemove={editing < groups.length ? () => {
                   onGroupsChange(board.id, groups.filter((_, index) => index !== editing));
@@ -201,13 +221,21 @@ function BoardBranch({ board, config, state, onGroupsChange }: {
             )}
           </div>
         )}
-        {mounting.map(({ key, name }) => {
-          const parts = board.parts.filter((part) => !assigned.has(part.label) && (part.mount ?? "other") === key);
-          return parts.length > 0 || key !== "other" ? <Folder key={key} name={name} parts={parts} state={state} /> : null;
-        })}
+        {throughHole.map((part) => <PartRow key={part.id} part={part} state={state} />)}
+        {otherParts.length > 0 && <Folder name="Other" parts={otherParts} state={state} />}
         {groups.map((group, index) => (
           <Folder key={index} name={group.name} parts={folders[index]} state={state} onEdit={() => setEditing(index)} />
         ))}
+        {smdParts.length > 0 && (
+          <Collapsible>
+            <Disclosure label={`SMD overrides for ${board.label}`}>
+              <span className="text-muted-foreground">SMD overrides</span>
+            </Disclosure>
+            <CollapsibleContent className="tree-children">
+              {smdParts.map((part) => <PartRow key={part.id} part={part} state={state} />)}
+            </CollapsibleContent>
+          </Collapsible>
+        )}
       </CollapsibleContent>
     </Collapsible>
   );

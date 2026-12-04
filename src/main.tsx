@@ -3,7 +3,7 @@ import "@vitejs/plugin-react/preamble";
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { CircuitBoard, Download, FolderOpen, Layers, Plus, RotateCcw, Save } from "lucide-react";
@@ -11,11 +11,15 @@ import { Button } from "./components/ui/button";
 import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
 import { Preview, type Project } from "./preview";
 import { AssemblyQueue, BoardSettingsList } from "./project-setup";
-import { addBoards, boardLabel, DEFAULT_GAP_MM, type BoardSettings, type ProjectSettings, type QueuedBoard } from "./setup";
+import { addBoards, boardLabel, DEFAULT_GAP_MM, type BoardSettings, type CameraOverride, type ProjectSettings, type QueuedBoard, type TimelineEntry } from "./setup";
+import { Timeline } from "./timeline";
 import { VisibilityTree, type Appearance } from "./visibility";
 import "./index.css";
 
 type ImportRequest = { project: ProjectSettings } | { files: string[] };
+type ViewOption = { id: string; name: string; frame: number; camera?: CameraOverride };
+
+const RENDER_SCALES = [1, 2, 3, 4];
 
 const emptyAppearance = (): Appearance => ({
   hidden: new Set(),
@@ -29,10 +33,12 @@ function App() {
   const [projectFile, setProjectFile] = useState<string>();
   const [queuedBoards, setQueuedBoards] = useState<QueuedBoard[]>([]);
   const [panel, setPanel] = useState<"setup" | "visibility">("setup");
-  const [frame, setFrame] = useState<number>();
+  const [selectedViewId, setSelectedViewId] = useState<string>();
+  const [recalledTimelineEntry, setRecalledTimelineEntry] = useState<TimelineEntry>();
   const [customCamera, setCustomCamera] = useState(false);
   const [appearance, setAppearance] = useState(emptyAppearance);
   const [status, setStatus] = useState({ text: "Ready to import", error: false });
+  const [renderStatus, setRenderStatus] = useState<{ text: string; running: boolean; error?: boolean }>();
   const [needsBuild, setNeedsBuild] = useState(false);
   const [busy, setBusy] = useState(false);
   const [session, setSession] = useState(0);
@@ -41,7 +47,22 @@ function App() {
   const viewport = useRef<HTMLDivElement>(null);
   const setup = useRef<HTMLFormElement>(null);
   const preview = useRef<Preview | null>(null);
-  const view = project?.views.find((item) => item.frame === frame) ?? project?.views[0];
+  const selectedViewRow = useRef<HTMLLIElement>(null);
+  const customViews = draft?.custom_views ?? [];
+  const views: ViewOption[] = [
+    ...(project?.views ?? []).map(({ name, frame }) => ({ id: `frame:${frame}`, name, frame })),
+    ...customViews.map((item, index) => ({ ...item, id: `custom:${index}` }))
+      .filter((item) => project?.views.some((view) => view.frame === item.frame)),
+  ];
+  const selection = views.find((item) => item.id === selectedViewId) ?? views[0];
+  const activeViewId = selection?.id;
+  const timeline = draft?.timeline ?? [];
+  const timelineEntry = timeline.find((entry) => entry.id === recalledTimelineEntry?.id);
+  const savedCamera = recalledTimelineEntry ? recalledTimelineEntry.camera : selection?.camera;
+  const view = project?.views.find((item) => item.frame === (recalledTimelineEntry?.frame ?? selection?.frame)) ?? project?.views[0];
+  const [renderWidth, renderHeight] = project?.renderSize ?? project?.settings.resolution ?? [1120, 1440];
+  const renderScales = RENDER_SCALES.filter((scale) => Math.max(renderWidth, renderHeight) * scale <= 16384);
+  const renderScale = renderScales.find((scale) => scale === draft?.render_scale) ?? 1;
 
   function message(text: string, error = false) {
     setStatus({ text, error });
@@ -79,6 +100,11 @@ function App() {
   useLayoutEffect(() => {
     preview.current?.setInteractive(!busy && Boolean(project));
   }, [busy, project]);
+
+  useLayoutEffect(() => {
+    preview.current?.resetCamera(savedCamera);
+    selectedViewRow.current?.scrollIntoView({ block: "nearest" });
+  }, [project, activeViewId, recalledTimelineEntry, savedCamera]);
 
   useLayoutEffect(() => {
     if (view) preview.current?.update(view, appearance.hidden, appearance.solderHidden, appearance.highlights);
@@ -156,8 +182,9 @@ function App() {
         setProjectFile(sourceFile);
         setAppearance(emptyAppearance());
         setSession((current) => current + 1);
+        setSelectedViewId(undefined);
+        setRecalledTimelineEntry(undefined);
       }
-      setFrame(trackView && next.views.some((item) => item.frame === frame) ? frame : next.views[0]?.frame);
       setPanel("setup");
       message(next.fromCache
         ? "Opened the saved assembly without rebuilding."
@@ -275,26 +302,131 @@ function App() {
     }
   }
 
-  async function exportImage() {
-    if (!project || !view || operation.current || needsBuild) return;
-    const camera = preview.current?.cameraOverride();
-    const name = camera ? "Custom View" : view.name;
-    const filename = `${project.name}-${name}`.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  function captureView(frame: number) {
+    return {
+      frame,
+      hidden: [...appearance.hidden],
+      solder_hidden: [...appearance.solderHidden],
+      highlights: [...appearance.highlights],
+      camera: preview.current?.cameraOverride() ?? savedCamera,
+    };
+  }
+
+  async function chooseRenderPath(choose: () => Promise<string | null>) {
     setWorking(true);
     try {
-      const file = await save({ defaultPath: `${filename}.png`, filters: [{ name: "PNG image", extensions: ["png"] }] });
-      if (!file) return;
-      message(`Rendering ${name}…`);
-      await invoke("export_image", { request: {
-        file, frame: view.frame, hidden: [...appearance.hidden], solder_hidden: [...appearance.solderHidden],
-        highlights: [...appearance.highlights], camera,
-      } });
-      message(`Saved ${file}`);
+      return await choose();
     } catch (error) {
-      message(String(error), true);
+      setRenderStatus({ text: String(error), running: false, error: true });
+      return null;
     } finally {
       setWorking(false);
     }
+  }
+
+  async function exportImage() {
+    if (!project || !view || operation.current || needsBuild || renderStatus?.running) return;
+    const request = captureView(view.frame);
+    const name = customCamera ? "Custom View" : timelineEntry?.name ?? recalledTimelineEntry?.name ?? selection?.name ?? view.name;
+    const filename = `${project.name}-${name}`.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+    const file = await chooseRenderPath(() => save({ defaultPath: `${filename}.png`, filters: [{ name: "PNG image", extensions: ["png"] }] }));
+    if (!file) return;
+
+    setRenderStatus({ text: `Rendering ${name}…`, running: true });
+    try {
+      await invoke("export_image", { request: { ...request, file, render_scale: renderScale } });
+      setRenderStatus({ text: `Saved ${file}`, running: false });
+    } catch (error) {
+      setRenderStatus({ text: String(error), running: false, error: true });
+    }
+  }
+
+  async function renderTimeline() {
+    if (!project || !timeline.length || operation.current || needsBuild || renderStatus?.running) return;
+    const entries = timeline.map(({ name, frame, camera, hidden, solder_hidden, highlights }) => ({
+      name, frame, camera, hidden, solder_hidden, highlights, render_scale: renderScale,
+    }));
+    const folder = await chooseRenderPath(() => open({ directory: true, title: "Choose a folder for the timeline PNGs" }));
+    if (!folder) return;
+
+    let running = true;
+    setRenderStatus({ text: "Starting timeline render…", running: true });
+    const progress = new Channel<string>((text) => {
+      if (running) setRenderStatus({ text, running: true });
+    });
+    try {
+      const { saved, errors } = await invoke<{ saved: number; errors: string[] }>("export_timeline", {
+        request: { folder, entries }, progress,
+      });
+      const summary = errors.length
+        ? `Saved ${saved} of ${entries.length} PNGs to ${folder}.\n${errors.join("\n\n")}`
+        : `Saved ${saved} ${saved === 1 ? "PNG" : "PNGs"} to ${folder}.`;
+      setRenderStatus({ text: summary, running: false, error: errors.length > 0 });
+    } catch (error) {
+      setRenderStatus({ text: String(error), running: false, error: true });
+    } finally {
+      running = false;
+    }
+  }
+
+  function saveView() {
+    const camera = preview.current?.cameraOverride();
+    if (!draft || !view || !camera || operation.current) return;
+    const names = new Set(views.map((item) => item.name));
+    let number = customViews.length + 1;
+    while (names.has(`Custom View ${number}`)) number++;
+    const saved = { name: `Custom View ${number}`, frame: view.frame, camera };
+    setDraft({ ...draft, custom_views: [...customViews, saved] });
+    setSelectedViewId(`custom:${customViews.length}`);
+    setRecalledTimelineEntry(undefined);
+  }
+
+  function addTimelineEntry() {
+    if (!draft || !view || operation.current) return;
+    let number = timeline.length + 1;
+    while (timeline.some((entry) => entry.id === `step:${number}` || entry.name === `Step ${number}`)) number++;
+    const entry = { ...captureView(view.frame), id: `step:${number}`, name: `Step ${number}` };
+    setDraft({ ...draft, timeline: [...timeline, entry] });
+    setRecalledTimelineEntry(entry);
+  }
+
+  function selectTimelineEntry(entry: TimelineEntry) {
+    setAppearance({
+      hidden: new Set(entry.hidden),
+      solderHidden: new Set(entry.solder_hidden),
+      highlights: new Set(entry.highlights),
+    });
+    if (entry.id === recalledTimelineEntry?.id) preview.current?.resetCamera(entry.camera);
+    else setRecalledTimelineEntry(entry);
+  }
+
+  function renameTimelineEntry(id: string, name: string) {
+    setDraft((settings) => settings && {
+      ...settings,
+      timeline: settings.timeline?.map((entry) => entry.id === id ? { ...entry, name } : entry),
+    });
+  }
+
+  function deleteTimelineEntry(id: string) {
+    setDraft((settings) => settings && {
+      ...settings,
+      timeline: settings.timeline?.filter((entry) => entry.id !== id),
+    });
+  }
+
+  function moveTimelineEntry(id: string, target: { id: string; after: boolean }) {
+    setDraft((settings) => {
+      const entries = settings?.timeline;
+      if (!entries || !settings || id === target.id) return settings;
+      const from = entries.findIndex((entry) => entry.id === id);
+      if (from < 0) return settings;
+      const next = [...entries];
+      const [entry] = next.splice(from, 1);
+      const destination = next.findIndex((item) => item.id === target.id);
+      if (destination < 0) return settings;
+      next.splice(destination + (target.after ? 1 : 0), 0, entry);
+      return { ...settings, timeline: next };
+    });
   }
 
   return (
@@ -308,7 +440,24 @@ function App() {
           <Button type="button" size="lg" variant="outline" disabled={busy} onClick={chooseBoards}><Plus /> Add Boards</Button>
           {draft && <Button type="button" size="lg" variant="outline" disabled={busy} onClick={saveProject}><Save /> Save Project</Button>}
           {project && (
-            <Button type="button" size="lg" disabled={busy || needsBuild || !view} onClick={exportImage}><Download /> Export PNG</Button>
+            <div className="flex items-center gap-2">
+              <label className="text-xs text-muted-foreground" htmlFor="render-size">Render size</label>
+              <NativeSelect id="render-size" value={renderScale} disabled={busy || renderStatus?.running}
+                title="Output size for Export PNG and Render All"
+                onChange={(event) => {
+                  const scale = Number(event.currentTarget.value);
+                  setDraft((settings) => settings && { ...settings, render_scale: scale });
+                }}>
+                {renderScales.map((scale) => (
+                  <NativeSelectOption key={scale} value={scale}>
+                    {scale}× · {renderWidth * scale} × {renderHeight * scale}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+              <Button type="button" size="lg" disabled={busy || needsBuild || !view || renderStatus?.running} onClick={exportImage}>
+                <Download /> {renderStatus?.running ? "Rendering…" : "Export PNG"}
+              </Button>
+            </div>
           )}
         </div>
       </header>
@@ -346,15 +495,8 @@ function App() {
             <div className="workspace-bar">
               <span className="min-w-0 flex-1 truncate font-heading font-semibold" title={project.name}>{project.name}</span>
               {customCamera && <span className="whitespace-nowrap text-primary">Custom view</span>}
-              <label htmlFor="view" className="text-muted-foreground">View</label>
-              <NativeSelect id="view" className="max-w-[45%]" disabled={busy || !view} value={view?.frame ?? ""} onChange={(event) => {
-                preview.current?.resetCamera();
-                setFrame(Number(event.currentTarget.value));
-              }}>
-                {project.views.map((item) => <NativeSelectOption value={item.frame} key={item.frame}>{item.name}</NativeSelectOption>)}
-              </NativeSelect>
               <Button type="button" variant="outline" size="lg" disabled={busy || !customCamera}
-                aria-label="Reset to the selected saved view" title="Reset to the selected saved view" onClick={() => preview.current?.resetCamera()}>
+                aria-label="Reset to the selected saved view" title="Reset to the selected saved view" onClick={() => preview.current?.resetCamera(savedCamera)}>
                 <RotateCcw /> Reset View
               </Button>
             </div>
@@ -369,11 +511,51 @@ function App() {
             )}
             <div className="viewport" hidden={!project} ref={viewport} />
           </div>
+          {project && (
+            <Timeline key={session} entries={timeline} selectedId={timelineEntry?.id} busy={busy} canAdd={Boolean(view)}
+              canRender={!needsBuild && !renderStatus?.running} onRenderAll={renderTimeline}
+              onAdd={addTimelineEntry} onSelect={selectTimelineEntry} onRename={renameTimelineEntry}
+              onDelete={deleteTimelineEntry} onMove={moveTimelineEntry} />
+          )}
           <footer className="workspace-footer">
             <p className="studio-status" role="status" data-error={status.error}>{status.text}</p>
+            <p className="studio-status ml-auto text-right" role="status" data-error={renderStatus?.error} hidden={!renderStatus}>
+              {renderStatus?.text}
+            </p>
             {appearance.highlights.size > 0 && <span className="shrink-0">{appearance.highlights.size} highlighted</span>}
           </footer>
         </section>
+
+        {project && (
+          <aside className="views-panel" aria-labelledby="views-title">
+            <h2 id="views-title" className="panel-title mb-2">Views</h2>
+            {customCamera && (
+              <Button type="button" size="lg" variant="outline" className="mb-2 w-full" disabled={busy} onClick={saveView}>
+                <Plus /> Save View
+              </Button>
+            )}
+            <ul className="grid gap-1">
+              {views.map((item) => {
+                const selected = !recalledTimelineEntry && item.id === activeViewId;
+                return (
+                  <li key={item.id} ref={selected ? selectedViewRow : undefined} className="min-w-0">
+                    <Button type="button" size="lg" variant={selected ? "secondary" : "ghost"}
+                      aria-pressed={selected} disabled={busy} title={item.name}
+                      className="w-full justify-start aria-pressed:text-primary" onClick={() => {
+                        if (selected) preview.current?.resetCamera(savedCamera);
+                        else {
+                          setRecalledTimelineEntry(undefined);
+                          setSelectedViewId(item.id);
+                        }
+                      }}>
+                      <span className="truncate">{item.name}</span>
+                    </Button>
+                  </li>
+                );
+              })}
+            </ul>
+          </aside>
+        )}
       </main>
     </div>
   );

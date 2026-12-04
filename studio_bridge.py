@@ -19,7 +19,7 @@ ASSEMBLY_FILES = ("assembly.blend", "preview.glb", "preview.json")
 STUDIO_FORMAT = "pcb-render-studio-1"
 BUILD_SCRIPTS = (
     "studio_bridge.py", "module-render.py", "module-render-worker.py",
-    "scene_helpers.py", "board_detail.py", "kicad_detail.py",
+    "scene_helpers.py", "board_detail.py", "kicad_detail.py", "kicad_models.py",
 )
 
 
@@ -102,7 +102,7 @@ def prepare_project(request):
 
 def assembly_settings(project):
     return {
-        **project,
+        **{key: value for key, value in project.items() if key not in {"custom_views", "timeline", "render_scale"}},
         "boards": [
             {key: value for key, value in board.items() if key != "component_groups"}
             for board in project["boards"]
@@ -292,6 +292,7 @@ PCB_TOKENS = re.compile(PCB_STRING + r"|[()]")
 FOOTPRINT_START = re.compile(r"\s*(?:footprint|module)\s+(" + PCB_STRING + r"|[^\s()]+)")
 FOOTPRINT_PROPERTY = re.compile(r'\(property\s+"(Reference|Value)"\s+(' + PCB_STRING + ")")
 FOOTPRINT_ATTRIBUTE = re.compile(r"\(attr\s+([^()]*)\)")
+FOOTPRINT_IDENTITY = re.compile(r"\((?:uuid|tstamp)\s+(" + PCB_STRING + r"|[^\s()]+)\)")
 PAD_TYPE = re.compile(r"\(pad\s+(?:" + PCB_STRING + r"|[^\s()]+)\s+(thru_hole|smd)\b")
 
 
@@ -331,11 +332,15 @@ def footprint_metadata(path):
                     mount = "smd"
                 else:
                     mount = "other"
-                result[reference] = {
+                entry = {
                     "mount": mount,
                     "value": properties.get("Value", ""),
                     "footprint": pcb_string(footprint[1]).rsplit(":", 1)[-1],
                 }
+                result[reference] = entry
+                identity = FOOTPRINT_IDENTITY.search(body)
+                if identity:
+                    result[pcb_string(identity[1])] = entry
             footprint = None
     return result
 
@@ -349,8 +354,16 @@ def board_tree(scene):
         group = next(c for c in obj.users_collection if c.name.startswith(board_id + " | "))
         parts = []
         for child in group.children:
-            label = child.name.split(" | ", 1)[-1]
-            parts.append({"id": f"{board_id}/{label}", "label": label})
+            label = child.get("footprint_ref", child.name.split(" | ", 1)[-1])
+            part_id = f"{board_id}/{label}"
+            models = [
+                {"id": f"{part_id}/{model['model_key']}", "label": model["model_label"], "collection": model.name}
+                for model in child.children if "model_key" in model
+            ]
+            parts.append({
+                "id": part_id, "label": label, "collection": child.name,
+                "models": sorted(models, key=lambda model: model["label"].casefold()),
+            })
         boards.append({
             "id": board_id, "label": obj.name, "collection": group.name,
             "zMm": round((obj.location.z + obj.parent.location.z) * 1000, 5),
@@ -402,18 +415,25 @@ def prepare_preview(bpy, workspace):
     boards = sorted(board_tree(scene), key=lambda board: order[board["id"]])
     for board in boards:
         metadata = footprint_metadata(project["boards"][order[board["id"]]]["file"])
-        for part in board["parts"]:
-            part.update(metadata.get(part["label"], {"mount": "other"}))
         group = bpy.data.collections[board["collection"]]
         for obj in group.all_objects:
             obj["studioBoard"] = board["id"]
         for part in board["parts"]:
-            for obj in group.children[f'{board["id"]} | {part["label"]}'].all_objects:
+            child = group.children[part["collection"]]
+            model_collections = [child.children[model["collection"]] for model in part["models"]]
+            identities = {collection.get("footprint_id") for collection in model_collections}
+            identity = next(iter(identities)) if len(identities) == 1 else None
+            part.update(metadata.get(identity) or metadata.get(part["label"], {"mount": "other"}))
+            for obj in child.all_objects:
                 obj["studioPart"] = part["id"]
                 if is_solder_joint(obj):
                     obj["studioSolder"] = True
+            for model, collection in zip(part["models"], model_collections):
+                for obj in collection.all_objects:
+                    obj["studioModel"] = model["id"]
     manifest = {
         "name": scene.name, "boards": boards, "views": views, "settings": project,
+        "renderSize": [scene.render.resolution_x, scene.render.resolution_y],
         "pivot": list(convert @ Vector(pivot.location)),
         "camera": {
             "position": list(convert @ matrix.translation),
@@ -501,8 +521,39 @@ def apply_camera_override(camera, settings):
     camera.data.ortho_scale = scale
 
 
+def publish_render(result, destination, preserve_existing):
+    if not preserve_existing:
+        result.replace(destination)
+        return
+
+    output = destination
+    copy = 2
+    while True:
+        try:
+            # Reserve the filename so a batch can never overwrite an existing render.
+            with output.open("xb"):
+                pass
+            break
+        except (FileExistsError, IsADirectoryError):
+            output = destination.with_name(f"{destination.stem} ({copy}){destination.suffix}")
+            copy += 1
+    try:
+        result.replace(output)
+    except OSError:
+        output.unlink(missing_ok=True)
+        raise
+
+
 def export_render(bpy, request):
     scene = bpy.context.scene
+    scale = request.get("render_scale", 1)
+    if type(scale) is not int or not 1 <= scale <= 4:
+        raise ValueError("Choose a render size from 1× to 4×.")
+    width = scene.render.resolution_x * scale
+    height = scene.render.resolution_y * scale
+    if max(width, height) > 16384:
+        raise ValueError("Choose a render size up to 16,384 pixels per side.")
+    scene.render.resolution_x, scene.render.resolution_y = width, height
     marker = next((m for m in scene.timeline_markers if m.frame == request["frame"] and m.camera), None)
     if marker is None:
         raise ValueError("Choose a saved view.")
@@ -517,11 +568,16 @@ def export_render(bpy, request):
     highlighted = set()
     for board in board_tree(scene):
         group = layer.layer_collection.children[board["collection"]]
-        group.exclude = board["id"] in hidden
+        if board["id"] in hidden:
+            for obj in group.collection.all_objects:
+                obj.hide_render = True
+            group.exclude = True
+            continue
+        group.exclude = False
         for part in board["parts"]:
-            child = group.children[f'{board["id"]} | {part["label"]}']
+            child = group.children[part["collection"]]
             child.exclude = part["id"] in hidden
-            if group.exclude or child.exclude:
+            if child.exclude:
                 continue
             objects = child.collection.all_objects
             if part["id"] in solder_hidden:
@@ -530,6 +586,11 @@ def export_render(bpy, request):
                         obj.hide_render = True
             if part["id"] in outlines:
                 highlighted.update(obj for obj in objects if not obj.hide_render)
+            for model in part["models"]:
+                model_layer = child.children[model["collection"]]
+                model_layer.exclude = model["id"] in hidden
+                if not model_layer.exclude and model["id"] in outlines:
+                    highlighted.update(obj for obj in model_layer.collection.all_objects if not obj.hide_render)
     bpy.context.view_layer.update()
     destination = Path(request["file"])
     scene.render.film_transparent = True
@@ -544,7 +605,7 @@ def export_render(bpy, request):
         if highlighted:
             result = folder / "highlighted.png"
             render_outline(bpy, scene, layer, highlighted, base, folder / "mask.png", result)
-        result.replace(destination)
+        publish_render(result, destination, request.get("preserve_existing", False))
 
 
 if __name__ == "__main__":

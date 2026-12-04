@@ -1,4 +1,16 @@
 export type Vec3 = [number, number, number];
+export type Rotation = [number, number, number, number];
+export type CameraOverride = { position: Vec3; rotation: Rotation; scale: number };
+export type CustomView = { name: string; frame: number; camera: CameraOverride };
+export type TimelineEntry = {
+  id: string;
+  name: string;
+  frame: number;
+  camera?: CameraOverride;
+  hidden: string[];
+  solder_hidden: string[];
+  highlights: string[];
+};
 export type QueuedBoard = { file: string; gapMm: number };
 export const DEFAULT_GAP_MM = 10;
 
@@ -20,6 +32,10 @@ export type BoardSettings = {
 export type ProjectSettings = {
   name: string;
   boards: BoardSettings[];
+  resolution?: [number, number];
+  render_scale?: number;
+  custom_views?: CustomView[];
+  timeline?: TimelineEntry[];
 };
 
 export const filename = (path: string) => path.split(/[\\/]/).at(-1) ?? path;

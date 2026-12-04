@@ -13,6 +13,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
+from kicad_models import prepare_model_export
 
 HERE = Path(__file__).resolve().parent
 KICAD_MAC = Path("/Applications/KiCad/KiCad.app/Contents")
@@ -215,10 +216,13 @@ def build(blender, project_path, output, overwrite):
                 flags.append("--no-dnp")
             if board.get("copper", False):
                 flags.extend(["--include-tracks", "--include-zones"])
+            export_source = source
+            if board.get("components", True):
+                export_source, board["model_tags"] = prepare_model_export(source, work / f"{board['id']}-models")
             print(f"Exporting {board['label']} from KiCad", flush=True)
             subprocess.run(
                 [kicad, "pcb", "export", "glb", "--user-origin", f"{x:g}x{y:g}mm",
-                 "--subst-models", *flags, "--output", str(glb), board["file"]],
+                 "--subst-models", *flags, "--output", str(glb), str(export_source)],
                 env=env, check=True,
             )
             if not glb.is_file():

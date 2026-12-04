@@ -32,6 +32,9 @@ to control component visibility, and click a part in the preview or its
 **Outline** button to highlight it. The dashed frame marks the PNG crop.
 **Export PNG** uses that framing, the current visibility and outlines. The
 preview uses Three.js and the finished image uses Blender Cycles.
+Use **Render size** to choose 1×, 2×, 3×, or 4× the project's resolution for
+**Export PNG** and **Render All**. The size preserves the preview crop and
+can be changed without rebuilding the assembly.
 
 In **Visibility**, expand a board to see **Through-hole**, **SMD**, and any
 other parts. Use **New Group** to move selected parts into a named folder in
@@ -40,6 +43,11 @@ in bulk. A group's checkbox toggles all its parts. **Outline Group**
 highlights them together, and the **Solder** checkboxes control solder
 per group or per part in both the preview and the export. **Save Project**
 keeps the folders with the project.
+
+When a footprint has multiple visible 3D model attachments, expand its row
+in **Visibility** to show or hide each model separately. The footprint row
+controls the whole footprint, including any solder. Use **Update Assembly**
+to add model controls to a project built with an older version.
 
 ## Command-line renderer
 

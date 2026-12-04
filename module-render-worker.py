@@ -15,11 +15,11 @@ from board_detail import add_board_detail, shared_pcb_surface
 from scene_helpers import add_area_light, import_board, setup_views
 
 
-def component_ref(obj, board, references):
+def component_ref(obj, board, references, tags):
     current = obj
     while current is not None and current != board:
         name = re.sub(r"\.\d{3,}$", "", current.name)
-        if name in references:
+        if name in tags or name in references:
             return name
         current = current.parent
     return None
@@ -31,14 +31,28 @@ def organize_board(scene, board, imported, settings):
     group = bpy.data.collections.new(f"{identity} | {settings['label']}")
     scene.collection.children.link(group)
     references = set(re.findall(r'\(property "Reference" "([^"]+)"', Path(settings["file"]).read_text()))
+    tags = settings.get("model_tags", {})
+    models = {}
 
     for obj in [board, *sorted(imported, key=lambda obj: obj.name)]:
-        ref = component_ref(obj, board, references)
+        match = component_ref(obj, board, references, tags)
+        model = tags.get(match)
+        ref = model["ref"] if model else match
         if ref and ref not in collections:
             collection = bpy.data.collections.new(f"{identity} | {ref}")
+            collection["footprint_ref"] = ref
             group.children.link(collection)
             collections[ref] = collection
         target = collections.get(ref, group)
+        if model:
+            if match not in models:
+                collection = bpy.data.collections.new(model["label"])
+                collection["model_key"] = model["key"]
+                collection["model_label"] = model["label"]
+                collection["footprint_id"] = model["footprint_id"]
+                target.children.link(collection)
+                models[match] = collection
+            target = models[match]
         source = list(obj.users_collection)
         target.objects.link(obj)
         for former in source:

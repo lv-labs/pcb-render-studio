@@ -166,7 +166,7 @@
 }
 
 .studio-main[data-project="true"] {
-  grid-template-columns: clamp(17rem, 32vw, 23rem) minmax(0, 1fr);
+  grid-template-columns: clamp(17rem, 32vw, 23rem) minmax(0, 1fr) clamp(7rem, 15vw, 12rem);
 }
 
 .sidebar {
@@ -202,15 +202,39 @@
 }
 
 .studio-main[data-project="true"] .workspace {
-  @apply grid-rows-[auto_minmax(0,1fr)_auto];
+  @apply grid-rows-[auto_minmax(0,1fr)_auto_auto];
 }
 
 .workspace-bar {
   @apply flex min-w-0 items-center gap-2 border-b bg-card px-3 py-2 text-xs;
 }
 
-.workspace-bar [data-slot="native-select"] {
-  @apply h-8;
+.views-panel {
+  @apply min-h-0 min-w-0 overflow-y-auto border-l bg-sidebar p-3 text-sidebar-foreground;
+}
+
+.timeline-panel {
+  @apply grid min-w-0 gap-2 border-t bg-sidebar px-3 py-2 text-sidebar-foreground;
+}
+
+.timeline-strip {
+  @apply flex min-w-0 gap-2 overflow-x-auto px-1 py-1;
+}
+
+.timeline-entry {
+  @apply relative flex w-52 shrink-0 items-center gap-1 rounded-md border bg-background/45 p-1;
+}
+
+.timeline-entry[data-drop]::after {
+  @apply pointer-events-none absolute inset-y-0 w-0.5 rounded-full bg-primary content-[''];
+}
+
+.timeline-entry[data-drop="before"]::after {
+  @apply -left-1;
+}
+
+.timeline-entry[data-drop="after"]::after {
+  @apply -right-1;
 }
 
 .workspace-footer {
